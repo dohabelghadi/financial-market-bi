@@ -1,0 +1,29 @@
+{
+  "historical": {
+    "source": "Archived local ETL log; only non-price execution aggregates retained",
+    "successful_entries": 35,
+    "failed_entries": 2,
+    "min_processed_rows": 436,
+    "max_processed_rows": 444,
+    "median_duration_seconds": 45.76,
+    "last_success_rows": 443,
+    "last_success_seconds": 36.19,
+    "min_duration_seconds": 25.04,
+    "max_duration_seconds": 639.63
+  },
+  "demo": {
+    "source": "Seeded synthetic fixture, generated locally; not market data",
+    "rows": 240,
+    "unique_keys": 240,
+    "classified": 207,
+    "warmup_unclassified": 33,
+    "trend_counts": {
+      "Bearish": 83,
+      "Bullish": 68,
+      "Neutral": 56
+    },
+    "rsi_first_index": 14,
+    "macd_first_index": 25,
+    "signal_first_index": 33
+  }
+}

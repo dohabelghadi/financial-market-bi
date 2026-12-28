@@ -1,0 +1,179 @@
+// FinancialData
+Total Observations =
+COUNTROWS(FinancialData)
+
+// FinancialData
+Latest Observation =
+MAX(FinancialData[Date])
+
+// FinancialData
+Latest Close =
+VAR _LatestDate = [Latest Observation]
+RETURN
+    CALCULATE(
+        MAX(FinancialData[Close]),
+        FinancialData[Date] = _LatestDate
+    )
+
+// FinancialData
+Latest RSI =
+VAR _LatestDate = [Latest Observation]
+RETURN
+    CALCULATE(
+        MAX(FinancialData[RSI_14]),
+        FinancialData[Date] = _LatestDate
+    )
+
+// FinancialData
+Latest MACD =
+VAR _LatestDate = [Latest Observation]
+RETURN
+    CALCULATE(
+        MAX(FinancialData[MACD]),
+        FinancialData[Date] = _LatestDate
+    )
+
+// FinancialData
+Latest MACD Signal =
+VAR _LatestDate = [Latest Observation]
+RETURN
+    CALCULATE(
+        MAX(FinancialData[MACD_Signal]),
+        FinancialData[Date] = _LatestDate
+    )
+
+// FinancialData
+Latest Market Trend =
+VAR _LatestDate = [Latest Observation]
+RETURN
+    CALCULATE(
+        SELECTEDVALUE(FinancialData[Market_Trend]),
+        FinancialData[Date] = _LatestDate
+    )
+
+// FinancialData
+Previous Close =
+VAR _LatestDate = [Latest Observation]
+
+VAR _PreviousDate =
+    CALCULATE(
+        MAX(FinancialData[Date]),
+        FinancialData[Date] < _LatestDate
+    )
+
+RETURN
+    CALCULATE(
+        MAX(FinancialData[Close]),
+        FinancialData[Date] = _PreviousDate
+    )
+
+// FinancialData
+Total Volume =
+SUM(FinancialData[Volume])
+
+// FinancialData
+Last Database Update =
+MAX(FinancialData[UpdatedAt])
+
+// FinancialData
+Price Change =
+IF(
+    NOT ISBLANK([Previous Close]),
+    [Latest Close] - [Previous Close]
+)
+
+// FinancialData
+Price Change % =
+DIVIDE(
+    [Price Change],
+    [Previous Close]
+)
+
+// FinancialData
+Highest Price =
+MAX(FinancialData[High])
+
+// FinancialData
+Lowest Price =
+MIN(FinancialData[Low])
+
+// FinancialData
+Average Closing Price =
+AVERAGE(FinancialData[Close])
+
+// FinancialData
+Average Volume =
+AVERAGE(FinancialData[Volume])
+
+// FinancialData
+Price Range =
+[Highest Price] - [Lowest Price]
+
+// FinancialData
+Latest MACD Histogram =
+VAR _LatestDate = [Latest Observation]
+RETURN
+    CALCULATE(
+        MAX(FinancialData[MACD_Histogram]),
+        FinancialData[Date] = _LatestDate
+    )
+
+// FinancialData
+Classified Observations =
+CALCULATE(
+    COUNTROWS(FinancialData),
+    KEEPFILTERS(
+        FinancialData[Market_Trend]
+            IN {"Bullish", "Bearish", "Neutral"}
+    )
+)
+
+// FinancialData
+Bullish Count =
+CALCULATE(
+    COUNTROWS(FinancialData),
+    FinancialData[Market_Trend] = "Bullish"
+) + 0
+
+// FinancialData
+Bearish Count =
+CALCULATE(
+    COUNTROWS(FinancialData),
+    FinancialData[Market_Trend] = "Bearish"
+) + 0
+
+// FinancialData
+Neutral Count =
+CALCULATE(
+    COUNTROWS(FinancialData),
+    FinancialData[Market_Trend] = "Neutral"
+) + 0
+
+// FinancialData
+Bullish % =
+DIVIDE(
+    [Bullish Count],
+    [Classified Observations]
+)
+
+// FinancialData
+Bearish % =
+DIVIDE(
+    [Bearish Count],
+    [Classified Observations]
+)
+
+// FinancialData
+Neutral % =
+DIVIDE(
+    [Neutral Count],
+    [Classified Observations]
+)
+
+// Calculated column: FinancialData
+Trading Day =
+DATE(
+    YEAR(FinancialData[Date]),
+    MONTH(FinancialData[Date]),
+    DAY(FinancialData[Date])
+)

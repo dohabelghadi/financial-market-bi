@@ -1,0 +1,50 @@
+digraph financial {
+  graph [rankdir=TB, bgcolor="#F7F9FC", pad=0.35, nodesep=0.45, ranksep=0.56,
+         splines=ortho, fontname="DejaVu Sans", fontsize=24, labelloc=t,
+         label="Financial Market BI  |  End-to-end architecture\n"];
+  node [shape=box, style="filled,rounded", color="#C9D6E3", penwidth=1.2, fillcolor="#FFFFFF", fontname="DejaVu Sans", fontsize=12, margin="0.21,0.13"];
+  edge [color="#58758F", penwidth=1.5, arrowsize=0.7];
+  subgraph cluster_source {
+    label="1  |  INGESTION & EXECUTION"; color="#C5D8EC"; style="rounded,filled"; fillcolor="#ECF4FD"; fontname="DejaVu Sans Bold"; fontsize=14;
+    scheduler [label="Windows Task Scheduler\nrun_etl.bat • exit codes • local logs"];
+    manual [label="Manual offline run\nrun_demo.bat / main.py"];
+    api [label="LIVE — opt in\nYahoo Finance via yfinance\nAAPL • 1-hour OHLCV • configurable lookback", fillcolor="#DCEBFF"];
+    demo [label="OFFLINE — default\nSeeded DEMO fixture\n240 fictional hourly observations", fillcolor="#E8E1F7"];
+    scheduler -> api; manual -> demo;
+    {rank=same; scheduler; manual}
+    {rank=same; api; demo}
+  }
+  subgraph cluster_transform {
+    label="2  |  PYTHON TRANSFORMATION"; color="#A4D9CF"; style="rounded,filled"; fillcolor="#E7F6F2"; fontname="DejaVu Sans Bold"; fontsize=14;
+    extract [label="DataFrame contract\nSymbol, UTC timestamp, Open, High, Low, Close, Volume", fillcolor="#D7F0EA"];
+    quality [label="Clean & validate\nNumeric coercion • missing and invalid rows • OHLC rules\nLast valid record per (Symbol, Date) • chronological sort", fillcolor="#D7F0EA"];
+    feature [label="Technical indicators (per symbol)\nWilder RSI-14 • EMA-12 / EMA-26\nMACD • EMA-9 signal • histogram",fillcolor="#D7F0EA"];
+    trend [label="Rule-based trend labels\nBullish / Bearish / Neutral\nKeep warm-up values NULL",fillcolor="#D7F0EA"];
+    extract -> quality -> feature -> trend;
+  }
+  api -> extract; demo -> extract;
+  subgraph cluster_storage {
+    label="3  |  SERVING & PERSISTENCE"; color="#E8C68A"; style="rounded,filled"; fillcolor="#FFF5DF"; fontname="DejaVu Sans Bold"; fontsize=14;
+    sql [label="LIVE only: SQL Server (FinancialBI)\nTransactional parameterized MERGE • HOLDLOCK\nKey: (Symbol, Date) • rollback on error",fillcolor="#FFEAC5"];
+    assets [label="dbo.Asset (dimension)\nSymbol UNIQUE • asset name • currency",fillcolor="#FFEAC5"];
+    facts [label="dbo.FinancialData (hourly fact)\nOHLCV • indicators • trend • UpdatedAt UTC",fillcolor="#FFEAC5"];
+    csv [label="CSV export (both modes)\nAsset.csv + FinancialData.csv\nDemo fixture committed; live exports local",fillcolor="#FFEAC5"];
+    sql -> facts;
+    assets -> facts [label="  1 : N  ", fontname="DejaVu Sans",fontsize=10,style=dashed];
+    {rank=same; assets; sql; csv}
+  }
+  trend -> sql [label="  --live --load-sql  ",fontname="DejaVu Sans",fontsize=10];
+  trend -> csv;
+  subgraph cluster_bi {
+    label="4  |  ANALYTICS & PRESENTATION"; color="#CDBDE9"; style="rounded,filled"; fillcolor="#F2EDFC"; fontname="DejaVu Sans Bold"; fontsize=14;
+    direct [label="Optional live Power BI connection\nSQL Server DirectQuery configuration",fillcolor="#E9E0FA"];
+    template [label="Portable Power BI PBIT\nCSV import • DataFolder parameter\nRelationship + 25 DAX measures",fillcolor="#E9E0FA"];
+    html [label="Standalone HTML demo\nInteractive, embedded fictional snapshot",fillcolor="#E9E0FA"];
+    pages [label="Four analytics pages\nMarket Overview • Price & Volume\nTechnical Analysis • Market Trends",fillcolor="#DDD0F5"];
+    direct -> pages [style=dashed]; template -> pages; html -> pages;
+    {rank=same; direct; template; html}
+  }
+  facts -> direct [style=dashed]; csv -> template; csv -> html [style=dashed];
+  note [shape=plaintext, label="Public portfolio: synthetic demo + non-price execution statistics. Original market snapshot, PBIX, local logs and configuration stay private.",fontname="DejaVu Sans",fontsize=10];
+  pages -> note [style=invis];
+}

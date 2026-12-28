@@ -1,0 +1,8 @@
+digraph data {
+ graph [rankdir=LR,bgcolor="#F7F9FC",pad=0.3,nodesep=0.6,fontname="DejaVu Sans",labelloc=t,fontsize=20,label="FinancialBI  |  Relational serving model"];
+ node [shape=record,style=filled,color="#B9C8D8",fillcolor="#FFFFFF",fontname="DejaVu Sans",fontsize=12];
+ edge [fontname="DejaVu Sans",color="#376A89",penwidth=2,fontsize=12];
+ asset [label="{dbo.Asset|PK: AssetID (identity)\lUK: Symbol\lAssetName\lCurrency\l}"];
+ fact [label="{dbo.FinancialData|PK + FK: Symbol\lPK: Date (UTC)\lOpen / High / Low / Close\lVolume\lRSI_14 / MACD\lMACD_Signal / MACD_Histogram\lMarket_Trend (nullable)\lUpdatedAt (UTC)\l}"];
+ asset -> fact [label=" Symbol → Symbol ",taillabel="1",headlabel="N",arrowhead=crow,arrowtail=tee,dir=both];
+}
