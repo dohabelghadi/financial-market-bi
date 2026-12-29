@@ -1,5 +1,8 @@
 import os
+from decimal import Decimal, ROUND_HALF_UP
 import pandas as pd
+
+from incremental import RAW_COLUMNS, normalize_live_bars, prepare_incremental
 
 from pathlib import Path
 
@@ -38,16 +41,16 @@ def get_connection():
 
     connection = pyodbc.connect(
         connection_string,
-        timeout=30
+        timeout=30,
+        autocommit=False
     )
 
     return connection
 
 
 
-def load_data(df):
-
-    print("Loading financial data into SQL Server...")
+def _upsert(cursor, df):
+    """Insert new bars and update only values that differ at SQL precision."""
 
     if df.empty:
         raise ValueError("Cannot load an empty dataset")
@@ -59,24 +62,33 @@ def load_data(df):
 
     USING (
         SELECT
-            ? AS Symbol,
-            ? AS [Date],
-            ? AS [Open],
-            ? AS High,
-            ? AS Low,
-            ? AS [Close],
-            ? AS Volume,
-            ? AS RSI_14,
-            ? AS MACD,
-            ? AS MACD_Signal,
-            ? AS MACD_Histogram,
-            ? AS Market_Trend
+            CAST(? AS VARCHAR(20)) AS Symbol,
+            CAST(? AS DATETIME2(0)) AS [Date],
+            CAST(? AS DECIMAL(18,6)) AS [Open],
+            CAST(? AS DECIMAL(18,6)) AS High,
+            CAST(? AS DECIMAL(18,6)) AS Low,
+            CAST(? AS DECIMAL(18,6)) AS [Close],
+            CAST(? AS BIGINT) AS Volume,
+            CAST(? AS DECIMAL(10,6)) AS RSI_14,
+            CAST(? AS DECIMAL(18,8)) AS MACD,
+            CAST(? AS DECIMAL(18,8)) AS MACD_Signal,
+            CAST(? AS DECIMAL(18,8)) AS MACD_Histogram,
+            CAST(? AS VARCHAR(10)) AS Market_Trend
     ) AS Source
 
     ON Target.Symbol = Source.Symbol
     AND Target.[Date] = Source.[Date]
 
-    WHEN MATCHED THEN
+    -- EXCEPT is NULL-safe: identical NULL indicators do not trigger updates.
+    WHEN MATCHED AND EXISTS (
+        SELECT Source.[Open], Source.High, Source.Low, Source.[Close],
+               Source.Volume, Source.RSI_14, Source.MACD, Source.MACD_Signal,
+               Source.MACD_Histogram, Source.Market_Trend
+        EXCEPT
+        SELECT Target.[Open], Target.High, Target.Low, Target.[Close],
+               Target.Volume, Target.RSI_14, Target.MACD, Target.MACD_Signal,
+               Target.MACD_Histogram, Target.Market_Trend
+    ) THEN
         UPDATE SET
             Target.[Open] = Source.[Open],
             Target.High = Source.High,
@@ -108,8 +120,12 @@ def load_data(df):
         );
     """
 
-    def nullable_float(value):
-        return None if pd.isna(value) else float(value)
+    def decimal_value(value, places):
+        if pd.isna(value):
+            return None
+        return Decimal(str(value)).quantize(
+            Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP
+        )
 
     records = []
 
@@ -118,40 +134,77 @@ def load_data(df):
         records.append((
             str(row.Symbol),
             row.Date.to_pydatetime(),
-            float(row.Open),
-            float(row.High),
-            float(row.Low),
-            float(row.Close),
+            decimal_value(row.Open, 6),
+            decimal_value(row.High, 6),
+            decimal_value(row.Low, 6),
+            decimal_value(row.Close, 6),
             int(row.Volume),
-            nullable_float(row.RSI_14),
-            nullable_float(row.MACD),
-            nullable_float(row.MACD_Signal),
-            nullable_float(row.MACD_Histogram),
+            decimal_value(row.RSI_14, 6),
+            decimal_value(row.MACD, 8),
+            decimal_value(row.MACD_Signal, 8),
+            decimal_value(row.MACD_Histogram, 8),
             None if pd.isna(row.Market_Trend)
             else str(row.Market_Trend)
         ))
 
+    cursor.executemany(merge_query, records)
+    return len(records)
+
+
+def load_data(df):
+    """Low-level transactional upsert for an already transformed frame."""
     connection = get_connection()
-
     try:
-
-        cursor = connection.cursor()
-
-        cursor.executemany(merge_query, records)
-
+        count = _upsert(connection.cursor(), df)
         connection.commit()
-
-        print(f"Successfully processed {len(records)} rows")
-
+        print(f"Successfully submitted {count} rows (unchanged rows are not updated)")
     except Exception:
-
         connection.rollback()
-
         raise
-
     finally:
-
         connection.close()
+
+
+def load_live_data(raw, symbol="AAPL"):
+    """Read stored raw bars, reconcile the incoming window and commit atomically.
+
+    The read and MERGE use the same transaction and key-range locks so two
+    cooperating executions cannot independently recalculate the same symbol's
+    history from stale state. No DELETE or truncation is performed.
+    """
+    fresh = normalize_live_bars(raw)
+    if fresh.empty:
+        raise ValueError("No valid incoming observations; history will not be modified")
+    if symbol != "AAPL" or set(fresh["Symbol"]) != {symbol}:
+        raise ValueError("Live SQL mode supports only the configured AAPL asset")
+
+    connection = get_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT Symbol, [Date], [Open], High, Low, [Close], Volume
+            FROM dbo.FinancialData WITH (UPDLOCK, HOLDLOCK)
+            WHERE Symbol = ?
+            ORDER BY [Date]
+            """,
+            symbol,
+        )
+        history = pd.DataFrame.from_records(
+            [tuple(row) for row in cursor.fetchall()], columns=RAW_COLUMNS
+        )
+        result = prepare_incremental(history, fresh)
+        count = _upsert(cursor, result)
+        connection.commit()
+        print(f"Incoming valid bars: {len(fresh)}; stored raw bars: {len(history)}")
+        print(f"Reconciled {count} bars (only new or changed SQL values are written)")
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
 
 if __name__ == "__main__":
 

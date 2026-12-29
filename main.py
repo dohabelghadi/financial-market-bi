@@ -33,10 +33,11 @@ def main():
         raw = create_demo()
         asset = ("DEMO", "Synthetic demonstration (not a traded asset)", "USD")
         print("OFFLINE DEMO: generated fictional observations")
-    result = transform(raw)
     if args.load_sql:
-        from load import load_data
-        load_data(result)
+        from load import load_live_data
+        result = load_live_data(raw)
+    else:
+        result = transform(raw)
     export_csv(result, args.output, asset, live=args.live)
     print(f"Processed rows: {len(result)}")
     print(f"Duration: {time.monotonic() - start:.2f} seconds")

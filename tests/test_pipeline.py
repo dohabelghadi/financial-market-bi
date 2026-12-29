@@ -101,7 +101,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(len(model["relationships"]), 1)
             layout = json.loads(z.read("Report/Layout").decode("utf-16-le").lstrip("\ufeff"))
             self.assertEqual(len(layout["sections"]), 4)
-        report = (ROOT/"reports/Synthetic_Market_Analytics_Report.html").read_text()
+        report = (ROOT/"reports/Synthetic_Market_Analytics_Report.html").read_text(encoding="utf-8")
         data = json.loads(report.split("const D = ", 1)[1].split(";", 1)[0])
         self.assertEqual(len(data), 240)
         csv_data = pd.read_csv(ROOT/"demo/FinancialData.csv")

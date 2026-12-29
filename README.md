@@ -43,8 +43,8 @@ The included [standalone HTML report](reports/Synthetic_Market_Analytics_Report.
 
 1. **Ingestion:** yfinance retrieves AAPL OHLCV observations in live mode; offline mode generates a deterministic DEMO series.
 2. **Data-quality layer:** normalize timestamps to UTC, coerce numeric fields, reject invalid and incomplete rows, keep the last valid row per symbol/timestamp and sort chronologically.
-3. **Feature engineering:** calculate RSI, MACD, signal and histogram independently for each symbol, then classify market trends.
-4. **Persistence:** live SQL loading uses a parameterized MERGE under a transaction; CSV export supports the portable report.
+3. **Feature engineering:** for live SQL loads, reconcile incoming bars with the stored OHLCV history before calculating RSI, MACD, signal, histogram and trend; offline mode uses only the fixture.
+4. **Persistence:** live SQL loading uses a parameterized, change-aware MERGE in the same transaction as the history read; CSV export supports the portable report.
 5. **Analytics:** Power BI imports CSV via a folder parameter, preserving the original relationships, measures and report layout. A separate live SQL DirectQuery configuration can be recreated from the original project design.
 6. **Orchestration:** run the ETL batch manually or with Windows Task Scheduler; capture outcome and duration in local logs.
 
@@ -82,7 +82,13 @@ Data quality includes positive prices, consistent high/low against opening and c
 
 The fact table references Asset.Symbol. The relationship is one-to-many. The schema is initialized with AAPL; the fictional DEMO asset is intentionally not seeded into the live database.
 
-The SQL loader matches on (Symbol, Date), updates matching rows, inserts missing rows, commits the transaction on success and rolls back on exception. This makes repeated downloads safe from duplicate keys, **not** a guarantee of unchanged indicator values across rolling windows. The schema initialization script is re-runnable for an empty or already-created compatible schema; it is not a database migration framework.
+### History-aware, repeatable SQL loads
+
+The opt-in `--live --load-sql` path now reads the existing AAPL OHLCV series under key-range locks and combines it with the validated provider window. Valid incoming observations replace overlapping keys; earlier stored observations are retained. All indicators are recomputed from the reconciled history rather than initialized at the beginning of each rolling download. Prices use the database's six-decimal precision before calculation. An empty or invalid incoming batch fails without modifying the database.
+
+The SQL MERGE matches on (Symbol, Date), inserts new rows and updates only rows with changed values (including NULL transitions) at the target column precision. Consequently, unchanged repeated inputs keep their earlier indicator values and do not intentionally change `UpdatedAt`; legitimate provider corrections may change indicators from the corrected observation onward. History read and write share one transaction, with rollback on failure. There is no deletion or truncation. Existing stored indicators may be corrected on the first history-aware run.
+
+This design reprocesses the retained raw history for correctness, not constant-time incremental calculation. It cannot reconstruct observations that were never stored or returned by the provider. The schema is unchanged; the DDL remains re-runnable for compatible existing tables, not a migration framework. See [history-aware ETL verification](docs/history-aware-etl.md) for scope and tests.
 
 ## Technical analysis methodology
 
@@ -171,7 +177,7 @@ The log counts attempts, not necessarily distinct trading sessions. The processe
 | Classified | 207 |
 | Bullish / Bearish / Neutral | 68 / 83 / 56 |
 
-The offline tests cover deterministic fixture regeneration, cleaning invalid duplicates, valid indicator edge cases, per-symbol independence, empty input rejection, CSV regeneration, mocked SQL commit/rollback and Power BI/HTML artifact structure. See the [machine-readable results](reports/verified-results.json) and [audit notes](docs/audit.md).
+The offline suite has 19 tests: nine original pipeline/artifact checks and ten history-aware regression checks, including rolling-window equivalence, provider revisions, invalid inputs, SQL precision round trips, mocked transaction behavior and CLI routing. The [machine-readable results](reports/verified-results.json) preserve the original publication evidence; see the [audit notes](docs/audit.md) and [history-aware ETL verification](docs/history-aware-etl.md) for the upgraded test scope.
 
 The live Yahoo Finance request, actual SQL Server execution and Power BI rendering were not rerun during packaging. The HTML JavaScript passed a syntax check but browser rendering was unavailable. No current trading result or prediction quality is claimed.
 
@@ -205,7 +211,7 @@ Prerequisites: SQL Server (local Express is sufficient), a compatible ODBC drive
    ```bat
    .venv\Scripts\python.exe main.py --live --load-sql
    ```
-   To fetch and export locally without SQL, omit `--load-sql`. Default lookback is 60 days, configurable via `--period`. The original archived run requested 3 months. Provider limits and market availability may differ.
+   With SQL, the CSV export contains the reconciled stored AAPL history rather than only the current provider window. To fetch and export locally without SQL, omit `--load-sql`; that mode computes window-local indicators. Default provider lookback is 60 days, configurable via `--period`. The original archived run requested 3 months. Provider limits and market availability may differ.
 5. Confirm results:
    ```sql
    USE FinancialBI;
@@ -226,7 +232,8 @@ financial-market-bi/
 ├── README.md
 ├── extract.py                     # Live OHLCV extraction with retries
 ├── transform.py                   # Validation, RSI, MACD, trend rules
-├── load.py                        # Parameterized SQL upsert
+├── incremental.py                 # Reconcile stored and incoming OHLCV history
+├── load.py                        # Transactional, change-aware SQL MERGE
 ├── database.sql                   # Relational schema and AAPL seed
 ├── main.py                        # Offline/live CLI and export
 ├── demo_data.py                   # Reproducible synthetic fixture
@@ -246,9 +253,9 @@ financial-market-bi/
 
 ## Limitations and future work
 
-- Rolling-window indicator values can change as their initialization history changes, and overlapping warm-up rows can be overwritten. Persist sufficient historical context or compute indicators from the full stored series to stabilize them.
+- SQL mode now preserves the retained raw history across rolling windows. Historical corrections and gaps in the available source history may still change computed indicators. CSV-only live mode has no persistent history and remains window-local.
 - Live hourly bars may be delayed, incomplete, revised or unavailable; holiday/session handling and finalized-bar checks are not implemented. The demo uses continuous fictional hours, not a trading calendar.
-- The current SQL loader is row-wise MERGE via ODBC; batch staging and incremental watermarking are potential scaling improvements.
+- SQL mode reads and recomputes the full retained series and submits row-wise MERGE operations via ODBC, with conditional updates for changed values. Batch staging, extraction watermarks and persisted recursive indicator state are future scaling improvements.
 - The existing schema and report focus on one asset; multi-asset onboarding requires explicit metadata registration and asset-filtered measures.
 - No cloud deployment, financial prediction, risk-adjusted return evaluation, production SLA or streaming guarantee is claimed.
 

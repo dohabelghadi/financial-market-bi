@@ -27,6 +27,6 @@ def export_csv(df, folder, asset, *, live=False):
     exported["UpdatedAt"] = (pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s")
                               if live else pd.Timestamp("2025-01-11"))
     pd.DataFrame([(1, *asset)], columns=["AssetID", "Symbol", "AssetName", "Currency"]).to_csv(
-        folder / "Asset.csv", index=False)
+        folder / "Asset.csv", index=False, lineterminator="\n")
     exported.to_csv(folder / "FinancialData.csv", index=False, date_format="%Y-%m-%d %H:%M:%S",
-                    float_format="%.8f")
+                    float_format="%.8f", lineterminator="\n")
