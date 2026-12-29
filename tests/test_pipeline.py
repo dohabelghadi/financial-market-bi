@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 import zipfile
+import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 from demo_data import create_demo, export_csv
@@ -96,11 +97,46 @@ class PipelineTests(unittest.TestCase):
         with zipfile.ZipFile(ROOT/"powerbi/Financial_Market_Analytics_Template.pbit") as z:
             self.assertIsNone(z.testzip())
             self.assertNotIn("DataModel", z.namelist())
-            model = json.loads(z.read("DataModelSchema").decode("utf-16"))["model"]
+            manifest = ET.fromstring(z.read("[Content_Types].xml"))
+            overrides = {
+                e.attrib["PartName"]: e.attrib["ContentType"]
+                for e in manifest
+                if e.tag.endswith("}Override")
+            }
+            self.assertEqual(overrides.get("/DataModelSchema"), "application/json")
+            self.assertNotIn("/DataModel", overrides)
+            self.assertNotIn("/SecurityBindings", overrides)
+            for part in overrides:
+                self.assertIn(part.lstrip("/"), z.namelist())
+            schema = z.read("DataModelSchema")
+            self.assertTrue(schema.startswith(b"{\x00"), "Model JSON must be BOM-free UTF-16LE")
+            model = json.loads(schema.decode("utf-16-le"))["model"]
             self.assertEqual(sum(len(t.get("measures", [])) for t in model["tables"]), 25)
             self.assertEqual(len(model["relationships"]), 1)
             layout = json.loads(z.read("Report/Layout").decode("utf-16-le").lstrip("\ufeff"))
             self.assertEqual(len(layout["sections"]), 4)
+            self.assertNotIn("2026-08-31", json.dumps(layout))
+            slicer_pages = []
+            for page in layout["sections"]:
+                for visual in page["visualContainers"]:
+                    config = json.loads(visual["config"])["singleVisual"]
+                    if config["visualType"] != "slicer":
+                        continue
+                    if not any(p.get("queryRef") == "FinancialData.Date"
+                               for p in config["projections"]["Values"]):
+                        continue
+                    slicer_pages.append(page["displayName"])
+                    objects = [config.get("objects", {}),
+                               json.loads(visual["dataTransforms"]).get("objects", {})]
+                    for obj in objects:
+                        for item in obj.get("data", []):
+                            properties = item.get("properties", {})
+                            self.assertNotIn("startDate", properties)
+                            self.assertNotIn("endDate", properties)
+                        for item in obj.get("general", []):
+                            self.assertNotIn("filter", item.get("properties", {}))
+                    self.assertEqual(json.loads(visual.get("filters", "[]")), [])
+            self.assertCountEqual(slicer_pages, ["Market Overview", "Price & Volume"])
         report = (ROOT/"reports/Synthetic_Market_Analytics_Report.html").read_text(encoding="utf-8")
         data = json.loads(report.split("const D = ", 1)[1].split(";", 1)[0])
         self.assertEqual(len(data), 240)

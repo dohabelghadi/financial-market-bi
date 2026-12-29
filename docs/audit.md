@@ -29,3 +29,15 @@ The public charts and demo are not evidence of real market conditions.
 The live SQL path now merges valid provider observations into the full retained raw series before recomputing indicators. The SQL read and conditional MERGE share one transaction; the existing DDL, fixture, historical report statistics and Power BI artifacts are unchanged. Live CSV-only mode remains window-local. CSV exports explicitly use LF line endings and the HTML test reads UTF-8 to support Windows as well as Linux.
 
 All 19 offline tests passed in the update environment with Python 3.12, pandas 2.2.3 and NumPy 2.3.5. See [history-aware ETL verification](history-aware-etl.md) for the regression checks and limits. No live source request, actual SQL Server execution, scheduler execution or Power BI refresh was performed for this update.
+
+## Power BI template encoding compatibility
+
+Following a confirmed Power BI Desktop JSON import issue in a separate portfolio template, inspection identified the same UTF-16LE byte-order mark at the beginning of Financial Market BI's DataModelSchema member. Only that BOM was removed; the model JSON, all other PBIT members, original 25 measures, report pages and synthetic CSVs are preserved. The offline test now requires BOM-free UTF-16LE model JSON. Desktop import and refresh remain pending for this project.
+
+## Power BI template package registration
+
+A Windows opening attempt displayed all report visuals with unresolved field errors and no usable refresh command. Inspection found that the template package manifest still declared the removed `/DataModel` and `/SecurityBindings` parts, while the CSV Import model was stored in the undeclared `/DataModelSchema` part. The manifest now registers the actual schema as application/json and removes the obsolete overrides. The model JSON, report layout, measures, themes and demo data remain byte-identical to the encoding-fixed version. Offline tests now verify these manifest invariants. Structural checks cannot prove Desktop rendering or refresh; Windows validation is still required.
+
+## Power BI date slicer portability
+
+After the manifest repair, a Windows opening attempt resolved the model and rendered the Technical Analysis page. Its latest RSI (15.5), MACD (-2.986), signal (-2.604), histogram (-0.382) and Bearish classification matched the synthetic CSV after display rounding. Price & Volume remained blank because its original date slicer contained a persisted August 31, 2026 selection, outside the January 1–10, 2025 demo interval. That saved selection was removed from the layout configuration, transformation metadata and nine affected visual queries; the date slicer itself remains. Offline regression checks require both date slicers to have no fixed start, end or selection filter and the obsolete date to be absent from the layout. Final Desktop validation of all four pages remains pending.
